@@ -101,6 +101,33 @@
       <button class="d" id="b3" onclick="cmd('bloquear')" disabled>Bloquear</button>
       <button      id="b4" onclick="cmd('liberar')" disabled>Desbloquear</button>
     </div>
+
+    <h2 style="margin-top:22px">Administracao</h2>
+
+    <label>Nova senha de abertura</label>
+    <div class="linha">
+      <input id="f_senha" type="password" autocomplete="off" placeholder="ao menos 4 digitos">
+      <button id="b5" onclick="cmdValor('senha','f_senha')" disabled>Trocar</button>
+    </div>
+
+    <label>Nova senha mestra</label>
+    <div class="linha">
+      <input id="f_mestra" type="password" autocomplete="off" placeholder="ao menos 4 digitos">
+      <button id="b6" onclick="cmdValor('mestra','f_mestra')" disabled>Trocar</button>
+    </div>
+
+    <div class="grid" style="margin-top:14px">
+      <button class="d" id="b7" onclick="confirmar('apagartags',
+        'Apagar TODAS as tags cadastradas? Nenhuma abre a porta depois disso.')"
+        disabled>Apagar tags</button>
+      <button class="d" id="b8" onclick="confirmar('esquecerrede',
+        'Esquecer a rede? A fechadura reinicia em modo de configuracao e o acesso remoto so volta quando alguem configurar pelo celular na porta.')"
+        disabled>Esquecer rede</button>
+    </div>
+
+    <p class="nota">A lista de tags cadastradas fica so na interface local, dentro
+    de casa. O identificador de um cartao MIFARE permite clona-lo, e por isso ele
+    nao trafega pelo broker publico.</p>
   </div>
 
   <div class="card">
@@ -136,7 +163,7 @@ function conexao(texto, cor, detalhe) {
   document.getElementById('cdot').style.background = cor;
   document.getElementById('diag').textContent = detalhe || '';
   const ligado = (cor === '#22c55e');
-  ['b1','b2','b3','b4'].forEach(id => document.getElementById(id).disabled = !ligado);
+  ['b1','b2','b3','b4','b5','b6','b7','b8'].forEach(id => document.getElementById(id).disabled = !ligado);
 }
 
 /* configuracao pelo endereco */
@@ -274,13 +301,29 @@ setInterval(() => {
 
 /* comandos enviados */
 
-function cmd(acao) {
+function cmd(acao, valor) {
   if (!cli || !cli.connected) { anota('sem conexão, comando não enviado', '#e0a040'); return; }
-  const payload = JSON.stringify({acao: acao, token: cfg.tk});
-  cli.publish('fechadura/' + cfg.id + '/comando', payload, e => {
+  const corpo = {acao: acao, token: cfg.tk};
+  if (valor !== undefined) corpo.valor = valor;
+  cli.publish('fechadura/' + cfg.id + '/comando', JSON.stringify(corpo), e => {
     anota(e ? 'falha ao enviar ' + acao + ': ' + e.message : 'enviado: ' + acao,
           e ? '#ef4444' : null);
   });
+}
+
+/* Comandos que levam um valor digitado. O campo e limpo depois de
+   enviar: senha nao fica na tela esperando quem passar por perto. */
+function cmdValor(acao, campo) {
+  const el = document.getElementById(campo);
+  const v = (el.value || '').trim();
+  if (v.length < 4) { anota('precisa de ao menos 4 dígitos', '#e0a040'); return; }
+  cmd(acao, v);
+  el.value = '';
+}
+
+/* Operacoes que nao se desfazem pedem confirmacao antes. */
+function confirmar(acao, pergunta) {
+  if (confirm(pergunta)) cmd(acao);
 }
 
 /* inicio da pagina */
