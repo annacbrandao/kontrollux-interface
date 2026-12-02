@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<!--
+  interface remota da fechadura via mqtt
+  a publicacao no gitlab pages permite acesso fora da rede local
+  nao compartilhe o link pois pode conter credenciais de acesso
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#12151a">
+<title>Fechadura Inteligente</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,sans-serif;
+       background:#12151a;color:#e8ecf1;padding:16px;line-height:1.5}
+  .w{max-width:520px;margin:0 auto}
+  h1{font-size:19px;margin:0 0 2px}
+  .sub{color:#8b95a3;font-size:13px;margin-bottom:16px}
+  .card{background:#1a1f27;border:1px solid #2a313c;border-radius:10px;
+        padding:14px;margin-bottom:12px}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.6px;
+           color:#8b95a3;margin:0 0 10px;font-weight:600}
+  .est{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:600}
+  .dot{width:12px;height:12px;border-radius:50%;flex:none;background:#4a5563}
+  .linha{display:flex;justify-content:space-between;gap:12px;padding:6px 0;
+         font-size:14px;border-top:1px solid #232933}
+  .linha span:first-child{color:#8b95a3}
+  button{font:inherit;font-size:14px;padding:11px 12px;border-radius:7px;
+         border:1px solid #2a313c;background:#222a34;color:#e8ecf1;cursor:pointer}
+  button:hover{background:#2b3440}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.p{background:#1e7a5a;border-color:#1e7a5a}
+  button.d{background:#8a3030;border-color:#8a3030}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  label{display:block;font-size:12px;color:#8b95a3;margin:8px 0 3px}
+  input{font:inherit;font-size:14px;width:100%;padding:10px;border-radius:7px;
+        border:1px solid #2a313c;background:#12151a;color:#e8ecf1}
+  .conn{display:flex;align-items:flex-start;gap:9px;font-size:13px}
+  .conn .dot{margin-top:5px}
+  #cstat{color:#b9c2cd}
+  #diag{color:#8b95a3;font-size:12px;margin-top:6px}
+  #log{font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px;
+       max-height:220px;overflow-y:auto}
+  #log div{padding:5px 0;border-top:1px solid #232933;color:#b9c2cd}
+  #log .h{color:#6b7684;margin-right:6px}
+  .nota{color:#6b7684;font-size:12px;margin-top:10px}
+  #linkbox{display:none;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="w">
+
+  <h1>Fechadura Inteligente</h1>
+  <div class="sub">FSE 2026/2 &middot; UnB &middot; controle remoto</div>
+
+  <div class="card">
+    <div class="conn"><div class="dot" id="cdot"></div><span id="cstat">não conectado</span></div>
+    <div id="diag"></div>
+  </div>
+
+  <div class="card">
+    <h2>Conexão</h2>
+    <label>Broker (precisa ser wss://)</label>
+    <input id="f_url" placeholder="wss://broker.hivemq.com:8884/mqtt">
+    <label>Identificador da fechadura</label>
+    <input id="f_id" placeholder="A3B41C">
+    <label>Token de comando</label>
+    <input id="f_tk" type="password" placeholder="o mesmo do config.h">
+    <label>Usuário (vazio no broker público)</label>
+    <input id="f_us" autocomplete="off">
+    <label>Senha (vazio no broker público)</label>
+    <input id="f_pw" type="password" autocomplete="off">
+    <div class="grid" style="margin-top:12px">
+      <button class="p" onclick="conectar()">Conectar</button>
+      <button onclick="gerarLink()">Gerar link</button>
+    </div>
+    <div id="linkbox">
+      <label>Guarde este endereço nos favoritos</label>
+      <input id="f_link" readonly onclick="this.select()">
+    </div>
+    <div class="nota">O link carrega estes campos no próprio endereço,
+    então das próximas vezes abre já conectada.</div>
+  </div>
+
+  <div class="card">
+    <h2>Estado</h2>
+    <div class="est"><div class="dot" id="edot"></div><span id="est">—</span></div>
+    <div class="linha"><span>Porta</span><span id="porta">—</span></div>
+    <div class="linha"><span>Tags cadastradas</span><span id="tags">—</span></div>
+    <div class="linha"><span>Recusas seguidas</span><span id="erros">—</span></div>
+    <div class="linha"><span>Ligada há</span><span id="up">—</span></div>
+    <div class="linha"><span>Última notícia</span><span id="visto">—</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Comandos</h2>
+    <div class="grid">
+      <button class="p" id="b1" onclick="cmd('abrir')" disabled>Abrir</button>
+      <button      id="b2" onclick="cmd('tag')" disabled>Cadastrar tag</button>
+      <button class="d" id="b3" onclick="cmd('bloquear')" disabled>Bloquear</button>
+      <button      id="b4" onclick="cmd('liberar')" disabled>Desbloquear</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Registro</h2>
+    <div id="log"><div style="color:#6b7684;border:0">nada ainda</div></div>
+  </div>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.3.4/mqtt.min.js"></script>
+<script>
+const CORES = {trancada:'#3b82f6', liberada:'#22c55e', recusada:'#ef4444',
+               bloqueada:'#ef4444', nova_senha:'#a855f7', cadastrando_tag:'#06b6d4'};
+const PADRAO = 'wss://broker.hivemq.com:8884/mqtt';
+
+let cli = null, cfg = {}, ultimoEstado = 0, jaRecebeu = false;
+
+/* registro visivel */
+
+function anota(texto, cor) {
+  const log = document.getElementById('log');
+  if (!jaRecebeu && log.firstChild && log.firstChild.style.border === '') log.innerHTML = '';
+  jaRecebeu = true;
+  const d = document.createElement('div');
+  d.innerHTML = '<span class="h">' + new Date().toLocaleTimeString('pt-BR') + '</span>' + texto;
+  if (cor) d.style.color = cor;
+  log.prepend(d);
+  while (log.children.length > 40) log.lastChild.remove();
+}
+
+function conexao(texto, cor, detalhe) {
+  document.getElementById('cstat').textContent = texto;
+  document.getElementById('cdot').style.background = cor;
+  document.getElementById('diag').textContent = detalhe || '';
+  const ligado = (cor === '#22c55e');
+  ['b1','b2','b3','b4'].forEach(id => document.getElementById(id).disabled = !ligado);
+}
+
+/* configuracao pelo endereco */
+
+function lerHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  return {url: p.get('url') || PADRAO, id: p.get('id') || '',
+          tk: p.get('tk') || '', us: p.get('us') || '', pw: p.get('pw') || ''};
+}
+
+function campos() {
+  return {url: document.getElementById('f_url').value.trim() || PADRAO,
+          id:  document.getElementById('f_id').value.trim(),
+          tk:  document.getElementById('f_tk').value,
+          us:  document.getElementById('f_us').value.trim(),
+          pw:  document.getElementById('f_pw').value};
+}
+
+function gerarLink() {
+  const c = campos();
+  if (!c.id) { conexao('informe o identificador', '#e0a040'); return; }
+  const p = new URLSearchParams();
+  p.set('url', c.url); p.set('id', c.id);
+  if (c.tk) p.set('tk', c.tk);
+  if (c.us) p.set('us', c.us);
+  if (c.pw) p.set('pw', c.pw);
+  location.hash = p.toString();
+  const campo = document.getElementById('f_link');
+  campo.value = location.href;
+  document.getElementById('linkbox').style.display = 'block';
+  campo.select();
+  anota('link gerado — toque no campo para selecionar e copiar');
+}
+
+/* conexao com o broker */
+
+function conectar() {
+  cfg = campos();
+
+  /* mostra o motivo quando a conexao nao pode comecar */
+  if (typeof mqtt === 'undefined') {
+    conexao('biblioteca MQTT não carregou', '#ef4444',
+            'O navegador bloqueou o script do cdnjs. Teste em outra rede, ' +
+            'desligue bloqueadores de anúncio, ou abra em outro navegador.');
+    return;
+  }
+  if (!cfg.id) {
+    conexao('falta o identificador da fechadura', '#e0a040',
+            'É o código que aparece no monitor serial, na linha [id].');
+    return;
+  }
+  if (!/^wss:\/\//.test(cfg.url)) {
+    conexao('o endereço precisa começar com wss://', '#e0a040',
+            'Em página HTTPS o navegador recusa WebSocket sem criptografia (ws://).');
+    return;
+  }
+
+  if (cli) { try { cli.end(true); } catch (e) {} }
+
+  conexao('conectando ao broker…', '#e0a040', cfg.url);
+  anota('conectando em ' + cfg.url);
+
+  const opc = {clientId: 'web-' + Math.random().toString(16).slice(2, 10),
+               connectTimeout: 8000, reconnectPeriod: 5000, clean: true};
+  if (cfg.us) { opc.username = cfg.us; opc.password = cfg.pw; }
+
+  try {
+    cli = mqtt.connect(cfg.url, opc);
+  } catch (e) {
+    conexao('não foi possível abrir a conexão', '#ef4444', e.message);
+    anota('erro: ' + e.message, '#ef4444');
+    return;
+  }
+
+  const base = 'fechadura/' + cfg.id + '/';
+
+  cli.on('connect', () => {
+    conexao('conectado ao broker', '#22c55e',
+            'Assinando ' + base + 'estado e ' + base + 'evento');
+    anota('conectado ao broker', '#4ea88a');
+    cli.subscribe(base + 'estado', e => { if (e) anota('falha ao assinar estado: ' + e.message, '#ef4444'); });
+    cli.subscribe(base + 'evento', e => { if (e) anota('falha ao assinar evento: ' + e.message, '#ef4444'); });
+    setTimeout(() => {
+      if (!ultimoEstado) {
+        conexao('conectado ao broker', '#22c55e',
+                'Conectado, mas a fechadura não publicou nada. ' +
+                'Confira se ela está ligada e se o identificador confere.');
+      }
+    }, 4000);
+  });
+
+  cli.on('reconnect', () => { conexao('reconectando…', '#e0a040'); });
+  cli.on('offline',   () => { conexao('sem conexão', '#4a5563'); });
+  cli.on('close',     () => { conexao('conexão encerrada', '#4a5563'); });
+  cli.on('error',  e  => {
+    conexao('erro na conexão', '#ef4444', e.message);
+    anota('erro: ' + e.message, '#ef4444');
+  });
+  cli.on('message', (t, m) => receber(t, m.toString()));
+}
+
+/* mensagens recebidas */
+
+function receber(topico, texto) {
+  let d;
+  try { d = JSON.parse(texto); }
+  catch (e) { anota('mensagem ilegível em ' + topico, '#e0a040'); return; }
+
+  if (topico.endsWith('/estado')) {
+    ultimoEstado = Date.now();
+    document.getElementById('est').textContent = d.estado || '—';
+    document.getElementById('edot').style.background = CORES[d.estado] || '#a855f7';
+    document.getElementById('porta').textContent = d.porta ?? '—';
+    document.getElementById('tags').textContent  = d.tags ?? '—';
+    document.getElementById('erros').textContent = d.erros ?? '—';
+    const s = d.uptime_s || 0;
+    document.getElementById('up').textContent =
+      Math.floor(s/3600) + 'h ' + Math.floor(s%3600/60) + 'min';
+
+  } else if (topico.endsWith('/evento')) {
+    anota((d.evento || '?') + (d.metodo ? ' · ' + d.metodo : '') +
+          (d.detalhe ? ' · ' + d.detalhe : ''));
+  }
+}
+
+/* o estado retido pode ser antigo
+   o horario ajuda a perceber quando a fechadura parou de publicar */
+setInterval(() => {
+  const visto = document.getElementById('visto');
+  if (!ultimoEstado) { visto.textContent = '—'; return; }
+  const s = Math.round((Date.now() - ultimoEstado) / 1000);
+  visto.textContent = s < 25 ? 'agora' : 'há ' + s + ' s';
+  if (s > 40) document.getElementById('edot').style.background = '#4a5563';
+}, 1000);
+
+/* comandos enviados */
+
+function cmd(acao) {
+  if (!cli || !cli.connected) { anota('sem conexão, comando não enviado', '#e0a040'); return; }
+  const payload = JSON.stringify({acao: acao, token: cfg.tk});
+  cli.publish('fechadura/' + cfg.id + '/comando', payload, e => {
+    anota(e ? 'falha ao enviar ' + acao + ': ' + e.message : 'enviado: ' + acao,
+          e ? '#ef4444' : null);
+  });
+}
+
+/* inicio da pagina */
+
+window.addEventListener('DOMContentLoaded', () => {
+  const c = lerHash();
+  document.getElementById('f_url').value = c.url;
+  document.getElementById('f_id').value  = c.id;
+  document.getElementById('f_tk').value  = c.tk;
+  document.getElementById('f_us').value  = c.us;
+  document.getElementById('f_pw').value  = c.pw;
+
+  if (typeof mqtt === 'undefined') {
+    conexao('biblioteca MQTT não carregou', '#ef4444',
+            'O script do cdnjs foi bloqueado. Sem ele a página não conecta.');
+    return;
+  }
+  conexao('pronta para conectar', '#4a5563',
+          c.id ? '' : 'Preencha o identificador da fechadura e toque em Conectar.');
+  if (c.id) conectar();
+});
+</script>
+</body>
+</html>
