@@ -19,6 +19,9 @@
   .sub{color:#8b95a3;font-size:13px;margin-bottom:16px}
   .card{background:#1a1f27;border:1px solid #2a313c;border-radius:10px;
         padding:14px;margin-bottom:12px}
+  #h_con{cursor:pointer;user-select:none}
+  #h_con:hover{color:#4ea88a}
+  #seta{float:right;font-size:14px;line-height:1}
   .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.6px;
            color:#8b95a3;margin:0 0 10px;font-weight:600}
   .est{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:600}
@@ -60,7 +63,10 @@
   </div>
 
   <div class="card">
-    <h2>Conexão</h2>
+    <h2 id="h_con" onclick="dobra()" title="recolher ou abrir">
+      Conexão <span id="seta">&#9662;</span>
+    </h2>
+    <div id="corpo_con">
     <label>Broker (precisa ser wss://)</label>
     <input id="f_url" placeholder="wss://broker.hivemq.com:8884/mqtt">
     <label>Identificador da fechadura</label>
@@ -81,6 +87,7 @@
     </div>
     <div class="nota">O link carrega estes campos no próprio endereço,
     então das próximas vezes abre já conectada.</div>
+    </div>
   </div>
 
   <div class="card">
@@ -156,6 +163,17 @@ function anota(texto, cor) {
   if (cor) d.style.color = cor;
   log.prepend(d);
   while (log.children.length > 40) log.lastChild.remove();
+}
+
+/* Recolhe ou abre o cartao de conexao. Depois de conectada a pessoa
+   nao precisa mais ver broker, identificador e token na tela - e ter o
+   token visivel o tempo todo nao ajuda ninguem. */
+function dobra(forcar) {
+  const corpo = document.getElementById('corpo_con');
+  const seta  = document.getElementById('seta');
+  const fechar = (forcar === undefined) ? corpo.style.display !== 'none' : forcar;
+  corpo.style.display = fechar ? 'none' : '';
+  seta.innerHTML = fechar ? '&#9656;' : '&#9662;';
 }
 
 function conexao(texto, cor, detalhe) {
@@ -244,6 +262,7 @@ function conectar() {
     conexao('conectado ao broker', '#22c55e',
             'Assinando ' + base + 'estado e ' + base + 'evento');
     anota('conectado ao broker', '#4ea88a');
+    dobra(true);          /* conectou: o cartao sai da frente sozinho */
     cli.subscribe(base + 'estado', e => { if (e) anota('falha ao assinar estado: ' + e.message, '#ef4444'); });
     cli.subscribe(base + 'evento', e => { if (e) anota('falha ao assinar evento: ' + e.message, '#ef4444'); });
     setTimeout(() => {
